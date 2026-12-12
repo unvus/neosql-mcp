@@ -15,6 +15,10 @@ const NOT_CREATED_KINDS = new Set(['invalid-params', 'unavailable', 'forbidden']
 
 const notBlank = (value: string) => value.trim() !== '';
 
+/** Shown by clients that display tool progress while the app waits for the user. */
+const WAITING_FOR_CONFIRMATION =
+  'Waiting for your confirmation in NeoSQL Desktop. Open the app and approve or decline the dialog there.';
+
 export const registerCreateProjectTool = (server: McpServer, deps: CreateProjectDeps): void => {
   const title = 'Create Project';
   server.registerTool(
@@ -31,6 +35,8 @@ export const registerCreateProjectTool = (server: McpServer, deps: CreateProject
         'Create a new LOCAL NeoSQL project for starting a new database design, such as the initial ERD for a new application. ' +
         'The project gets one designOnly connection for the chosen DBMS (no database connection info), set as the project MCP Default. ' +
         'The user must approve a confirmation dialog in NeoSQL Desktop; NeoSQL then leaves the open project and opens the new one. ' +
+        'Before calling, tell the user that a confirmation dialog will open in the NeoSQL Desktop app and that they need to approve it there: ' +
+        'this call waits for that answer (up to 90 seconds) and nothing is created until they approve. ' +
         'It fails without creating anything if the open project has unsaved changes. ' +
         'Pass the returned projectId to later tools such as erd-create-tables; connectionId, database, and schema can be omitted because the new connection is the Default. ' +
         'Ask the user for the project name if it is unclear, and call list-projects first to avoid duplicates. ' +
@@ -62,6 +68,7 @@ export const registerCreateProjectTool = (server: McpServer, deps: CreateProject
           preparation: 'app',
           cancelOperation: true,
           timeoutMs: 90_000,
+          waitingMessage: WAITING_FOR_CONFIRMATION,
           mapOperationErrorResult: mapCreateProjectError,
         },
       );
@@ -86,8 +93,10 @@ const mapCreateProjectError = (err: unknown): ToolTextResult | undefined => {
     return jsonToolErrorResult({
       status: 'outcome_unknown',
       message:
-        'NeoSQL Desktop did not answer before the timeout. The project may or may not have been created. The request was not retried.',
-      nextAction: 'Call list-projects to check whether the project exists before trying again.',
+        'NeoSQL Desktop did not answer before the timeout. The confirmation dialog in NeoSQL Desktop may still be waiting for the user. ' +
+        'The project may or may not have been created. The request was not retried.',
+      nextAction:
+        'Ask the user to check the confirmation dialog in NeoSQL Desktop, then call list-projects to check whether the project exists before trying again.',
     });
   }
   if (err.kind !== 'rpc-error') return undefined;

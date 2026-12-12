@@ -339,6 +339,12 @@ Input: `{ name: string; dataSource: string }`. Node는 빈 값을 거부하고 �
 앱은 미저장 변경 검사 → NeoSQL 확인창(45초) → 현재 프로젝트 이탈 → 로컬 프로젝트와
 설계 전용 커넥션 1개(MCP Default) 생성 → 새 프로젝트로 이동 순서로 처리한다.
 
+확인창은 NeoSQL Desktop 에 뜨고 사용자는 AI 클라이언트를 보고 있다. Node 는 두 길로 알린다:
+도구 설명이 모델에게 "호출 전에 앱에서 확인하라고 말하라"고 지시하고, 작업 RPC 직전에 진행
+알림(`notifications/progress`, 클라이언트가 progressToken 을 줬을 때만)으로 같은 말을 보낸다.
+진행 알림을 보내지 못해도 작업은 그대로 보낸다. timeout 결과도 확인창이 아직 답을 기다리고
+있을 수 있다고 적는다.
+
 ```ts
 type CreateProjectResult = {
   status: 'created';

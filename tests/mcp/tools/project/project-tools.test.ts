@@ -168,11 +168,49 @@ describe('project tools', () => {
       });
 
       expect(result.isError).toBe(true);
-      expect(JSON.parse(text(result))).toMatchObject({
+      const payload = JSON.parse(text(result));
+      expect(payload).toMatchObject({
         status: 'outcome_unknown',
-        nextAction: 'Call list-projects to check whether the project exists before trying again.',
+        nextAction:
+          'Ask the user to check the confirmation dialog in NeoSQL Desktop, then call list-projects to check whether the project exists before trying again.',
       });
+      // The user may simply not have seen the dialog: say where it is.
+      expect(payload.message).toContain('The confirmation dialog in NeoSQL Desktop may still be waiting for the user.');
       expect(postRpc).toHaveBeenCalledOnce();
+    });
+    it('tells the user to confirm in NeoSQL Desktop: in the description and as progress while it waits', async () => {
+      const { client, postRpc } = await connect();
+      const tool = (await client.listTools()).tools.find((item) => item.name === 'create-project')!;
+      expect(tool.description).toContain(
+        'Before calling, tell the user that a confirmation dialog will open in the NeoSQL Desktop app and that they need to approve it there',
+      );
+
+      const messages: Array<string | undefined> = [];
+      postRpc.mockImplementation(async () => {
+        // The notice must be out before the app starts waiting for the user.
+        expect(messages).toEqual([
+          'Waiting for your confirmation in NeoSQL Desktop. Open the app and approve or decline the dialog there.',
+        ]);
+        return created;
+      });
+
+      const result = await client.callTool(
+        { name: 'create-project', arguments: { name: 'Blog', dataSource: 'MySQL' } },
+        undefined,
+        { onprogress: (progress) => messages.push(progress.message) },
+      );
+
+      expect(result.isError).not.toBe(true);
+      expect(postRpc).toHaveBeenCalledOnce();
+    });
+    it('sends no progress when the client did not ask for it', async () => {
+      const { client, postRpc } = await connect();
+      postRpc.mockResolvedValue(created);
+
+      const result = await client.callTool({ name: 'create-project', arguments: { name: 'Blog', dataSource: 'MySQL' } });
+
+      expect(result.isError).not.toBe(true);
+      expect(JSON.parse(text(result))).toEqual(created);
     });
   });
 });

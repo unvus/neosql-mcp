@@ -71,6 +71,11 @@ export const callUpstreamTool = async <TResult = unknown, TInput = unknown>(
     preparation?: 'project' | 'app';
     /** Forward cancellation only when the upstream operation supports it. */
     cancelOperation?: boolean;
+    /**
+     * Progress message sent right before the operation, for operations that wait for the user in
+     * NeoSQL Desktop (a confirmation dialog). Sent only when the client asked for progress.
+     */
+    waitingMessage?: string;
     /** Per-call target from the tool input, resolved against --project-id. */
     projectId?: string;
   } = {},
@@ -169,6 +174,15 @@ export const callUpstreamTool = async <TResult = unknown, TInput = unknown>(
           ...(signal === undefined ? {} : { signal }),
         };
     logger.debug({ ...diagnostic, event: 'operation_started' }, 'Preparation diagnostics');
+    if (opts.waitingMessage !== undefined && progressToken !== undefined) {
+      // Best effort: the operation must still run when the client stopped listening for progress.
+      await request!
+        .sendNotification({
+          method: 'notifications/progress',
+          params: { progressToken, progress: ++progress, message: opts.waitingMessage },
+        })
+        .catch(() => undefined);
+    }
     const result = await deps.postRpc<TResult>(method, params, rpcOpts);
     logger.debug(
       {
