@@ -83,6 +83,9 @@ describe('createServer', () => {
         'list-connections',
         'list-tables',
         'get-table-details',
+        'get-data-standards',
+        'standardize-names',
+        'search-dictionary',
         'get-context-help',
         'erd-create-tables',
         'erd-modify-tables',
@@ -100,6 +103,9 @@ describe('createServer', () => {
       'list-connections': 'List Connections',
       'list-tables': 'List Tables',
       'get-table-details': 'Get Table Details',
+      'get-data-standards': 'Get Data Standards',
+      'standardize-names': 'Standardize Names',
+      'search-dictionary': 'Search Dictionary',
       'get-context-help': 'Get Context Help',
       'erd-create-tables': 'ERD Create Tables',
       'erd-modify-tables': 'ERD Modify Tables',
@@ -109,19 +115,22 @@ describe('createServer', () => {
     expect(toolNames.has('modify-tables')).toBe(false);
   });
 
-  it('declares readOnlyHint true for the seven read-only tools', async () => {
+  it('declares readOnlyHint true for the ten read-only tools', async () => {
     await connectClientToServer();
     const { tools } = await client!.listTools();
     const readOnlyTools = tools.filter((tool) => tool.annotations?.readOnlyHint === true);
 
     expect(readOnlyTools.map((tool) => tool.name).sort()).toEqual([
       'get-context-help',
+      'get-data-standards',
       'get-mcp-session-id',
       'get-table-details',
       'list-connections',
       'list-projects',
       'list-tables',
       'ping',
+      'search-dictionary',
+      'standardize-names',
     ]);
     for (const tool of readOnlyTools) {
       expect(tool.annotations, tool.name).not.toHaveProperty('destructiveHint');
@@ -341,6 +350,9 @@ describe('createServer', () => {
       'list-connections',
       'list-tables',
       'get-table-details',
+      'get-data-standards',
+      'standardize-names',
+      'search-dictionary',
       'erd-create-tables',
       'erd-modify-tables',
       'execute-query',
@@ -375,6 +387,12 @@ describe('createServer', () => {
         name: 'get-table-details',
         arguments: { tableNames: ['users'], connectionId: '57' },
       },
+      { name: 'get-data-standards', arguments: { connectionId: '57' } },
+      {
+        name: 'standardize-names',
+        arguments: { kind: 'TABLE', names: ['customer'], connectionId: '57' },
+      },
+      { name: 'search-dictionary', arguments: { queries: ['customer'], connectionId: '57' } },
       { name: 'erd-create-tables', arguments: { tableDefinitions: [], connectionId: '57' } },
       { name: 'erd-modify-tables', arguments: { alterations: [], connectionId: '57' } },
       { name: 'execute-query', arguments: { sql: 'SELECT 1', connectionId: '57' } },

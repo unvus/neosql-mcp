@@ -7,8 +7,12 @@ import {
 } from '../shared.js';
 import { coordinateInputShape, validateCoordinateInput } from '../context/coordinates.js';
 import { projectTargetInputShape, splitProjectTarget } from '../context/project-target.js';
-import { alterTableDefSchema, usesVirtualRelationInput } from './input-models.js';
-import { requireAppFeature } from '../app-capabilities.js';
+import {
+  alterTableDefSchema,
+  usesDataStandardsInAlteration,
+  usesVirtualRelationInput,
+} from './input-models.js';
+import { requireAppFeatures, type AppFeature } from '../app-capabilities.js';
 
 export type ErdModifyTablesDeps = UpstreamToolDeps;
 
@@ -35,6 +39,9 @@ export const registerErdModifyTablesTool = (server: McpServer, deps: ErdModifyTa
         'Problems are reported per table in warnings; added and dropped virtual relation names are ' +
         'returned in virtualRelations. Virtual relations need NeoSQL Desktop newer than 4.3.0; with an older ' +
         'app the whole request is refused before anything is sent. ' +
+        'logicalName (table, column) sets the business name kept only in NeoSQL, and domain binds a column ' +
+        'to a standard domain from get-data-standards, which then gives its type; both need NeoSQL Desktop ' +
+        'newer than 4.6.0 and are refused the same way on an older app. ' +
         'Provide connectionId, database, and schema together, or omit all three to use the active project Default. ' +
         'Optionally pass projectId (from list-projects or create-project) to target a project; NeoSQL Desktop opens it if needed.',
       inputSchema: {
@@ -49,11 +56,17 @@ export const registerErdModifyTablesTool = (server: McpServer, deps: ErdModifyTa
       validateCoordinateInput(args);
       const { projectId, input } = splitProjectTarget(args);
       const database = normalizeOptionalNullableString(input.database);
-      // An older app would turn virtual relation operations into real foreign keys: send the
-      // request only after the app reports the capability. Other requests skip the check.
-      const needsVirtualRelations = input.alterations.some((alteration) =>
-        alteration.foreignKeyOperations.some(usesVirtualRelationInput),
-      );
+      // An older app would turn virtual relation operations into real foreign keys, and drop
+      // logicalName / domain while reporting success: send the request only after the app
+      // reports each capability it needs. Other requests skip the check.
+      const needed: AppFeature[] = [];
+      if (
+        input.alterations.some((alteration) =>
+          alteration.foreignKeyOperations.some(usesVirtualRelationInput),
+        )
+      )
+        needed.push('virtualRelations');
+      if (input.alterations.some(usesDataStandardsInAlteration)) needed.push('dataStandards');
       return callUpstreamTool(
         deps,
         'erd-modify-tables',
@@ -62,9 +75,7 @@ export const registerErdModifyTablesTool = (server: McpServer, deps: ErdModifyTa
           ...(projectId === undefined ? {} : { projectId }),
           request,
           timeoutMs: 60_000,
-          ...(needsVirtualRelations
-            ? requireAppFeature(deps.postRpc, 'virtualRelations', 'erd-modify-tables', 60_000)
-            : {}),
+          ...requireAppFeatures(deps.postRpc, needed, 'erd-modify-tables', 60_000),
         },
       );
     },

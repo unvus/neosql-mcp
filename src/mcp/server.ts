@@ -15,6 +15,9 @@ import { registerListConnectionsTool } from './tools/connection/list-connections
 import { registerListTablesTool } from './tools/schema/list-tables.js';
 import { registerGetTableDetailsTool } from './tools/schema/get-table-details.js';
 import { registerGetContextHelpTool } from './tools/context/get-context-help.js';
+import { registerGetDataStandardsTool } from './tools/data-standards/get-data-standards.js';
+import { registerStandardizeNamesTool } from './tools/data-standards/standardize-names.js';
+import { registerSearchDictionaryTool } from './tools/data-standards/search-dictionary.js';
 import { registerExecuteQueryTool } from './tools/sql/execute-query.js';
 import { registerErdCreateTablesTool } from './tools/erd/erd-create-tables.js';
 import { registerErdModifyTablesTool } from './tools/erd/erd-modify-tables.js';
@@ -107,6 +110,9 @@ const registerTools = (server: McpServer, upstreamDeps: UpstreamToolDeps): void 
   registerListConnectionsTool(server, upstreamDeps);
   registerListTablesTool(server, upstreamDeps);
   registerGetTableDetailsTool(server, upstreamDeps);
+  registerGetDataStandardsTool(server, upstreamDeps);
+  registerStandardizeNamesTool(server, upstreamDeps);
+  registerSearchDictionaryTool(server, upstreamDeps);
   registerGetContextHelpTool(server);
   registerErdCreateTablesTool(server, upstreamDeps);
   registerErdModifyTablesTool(server, upstreamDeps);

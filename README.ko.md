@@ -249,9 +249,12 @@ NeoSQL 도구는 호출마다 프로젝트 하나를 대상으로 합니다. 도
 | `list-connections`   |           | 현재 프로젝트에서 MCP 접근이 허용된 NeoSQL 연결과 스키마를 조회합니다.                                                                                                      |
 | `get-context-help`   |           | 활성 프로젝트의 Default와 명시적 대상 사용 방법을 안내합니다.                                                                                                               |
 | `list-tables`        | 예        | 테이블을 조회합니다.                                                                                                                                                        |
-| `get-table-details`  | 예        | 컬럼, 키, 인덱스 등 테이블 메타데이터를 반환합니다. NeoSQL 가상 관계는 별도 `virtualRelations` 목록으로 반환합니다.                                                         |
-| `erd-create-tables`  | 예        | 실제 데이터베이스를 변경하지 않고 ERD에 가상 테이블을 추가합니다.                                                                                                           |
-| `erd-modify-tables`  | 예        | 실제 데이터베이스를 변경하지 않고 ERD의 가상 테이블 모델과 NeoSQL 가상 관계(DDL 없음)를 수정합니다. 가상 관계는 4.3.0보다 새 NeoSQL Desktop이 필요하며, 이전 앱에는 아무것도 보내지 않고 업데이트를 요청합니다. |
+| `get-table-details`  | 예        | 컬럼, 키, 인덱스 등 테이블 메타데이터를 반환합니다. NeoSQL 가상 관계는 별도 `virtualRelations` 목록으로 반환합니다. 논리명(`logicalName`)과 컬럼의 도메인(`domain`)은 지정된 것이 있을 때 함께 반환합니다(4.6.0보다 새 NeoSQL Desktop). |
+| `get-data-standards` | 예        | 연결에 지정한 데이터 표준(표준단어 사전, 도메인 팩과 그 도메인 목록)을 반환합니다. 읽기 전용이며 4.6.0보다 새 NeoSQL Desktop이 필요합니다. |
+| `standardize-names`  | 예        | 논리명(업무 용어)을 사전으로 표준 물리명으로 변환하고, 컬럼에는 맞는 도메인을 추천합니다. 읽기 전용이며 4.6.0보다 새 NeoSQL Desktop이 필요합니다. |
+| `search-dictionary`  | 예        | 표준단어와 도메인을 이름, 약어, 동의어, 설명으로 검색합니다. 읽기 전용이며 4.6.0보다 새 NeoSQL Desktop이 필요합니다. |
+| `erd-create-tables`  | 예        | 실제 데이터베이스를 변경하지 않고 ERD에 가상 테이블을 추가합니다. 테이블과 컬럼에 논리명(`logicalName`)을, 컬럼에 도메인(`domain` — 컬럼 타입을 정하는 표준 도메인)을 줄 수 있습니다. 둘은 4.6.0보다 새 NeoSQL Desktop이 필요하며, 이전 앱에는 아무것도 보내지 않습니다. |
+| `erd-modify-tables`  | 예        | 실제 데이터베이스를 변경하지 않고 ERD의 가상 테이블 모델과 NeoSQL 가상 관계(DDL 없음)를 수정합니다. 가상 관계는 4.3.0보다, 논리명 · 도메인(`logicalName` · `domain`)은 4.6.0보다 새 NeoSQL Desktop이 필요하며, 이전 앱에는 아무것도 보내지 않고 업데이트를 요청합니다. |
 | `execute-query`      | 예        | DDL을 포함한 SQL을 실행합니다.                                                                                                                                              |
 | `generate-code`      | 예        | 지정한 테이블의 소스 파일을 생성·저장합니다. 프로젝트 설정에서 템플릿 팩, 필수 변수, 출력 폴더(Location)를 설정해야 하며, 별도 확인 창 없이 기존 파일을 덮어쓸 수 있습니다. |
 

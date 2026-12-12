@@ -28,6 +28,9 @@ export const registerGetTableDetailsTool = (server: McpServer, deps: GetTableDet
         'never treat them as foreign keys or generate foreign key DDL from them. ' +
         'virtualRelations is missing when NeoSQL Desktop is 4.3.0 or older, which cannot report them; ' +
         'that does not mean the table has none. ' +
+        'A table or column carries logicalName (its business name, kept only in NeoSQL) when one is set, and a ' +
+        'column carries domain (the standard domain it is bound to; see get-data-standards) when it has one. ' +
+        'NeoSQL Desktop 4.6.0 or older never reports them. ' +
         'Pass multiple table names to retrieve details in a single call. ' +
         'Provide connectionId, database, and schema together, or omit all three to use the active project Default. ' +
         'Optionally pass projectId (from list-projects or create-project) to target a project; NeoSQL Desktop opens it if needed.',

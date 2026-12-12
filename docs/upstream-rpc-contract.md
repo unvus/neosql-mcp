@@ -238,7 +238,7 @@ Renderer를 거치지 않고 답한다(프로젝트가 열려 있지 않아도 �
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"get-capabilities","params":{}}
-{"jsonrpc":"2.0","id":1,"result":{"appVersion":"4.4.0","features":["virtualRelations"]}}
+{"jsonrpc":"2.0","id":1,"result":{"appVersion":"4.7.0","features":["virtualRelations","dataStandards"]}}
 ```
 
 - 기능 id는 구버전 앱이 새 입력을 모른 채 **말없이 다른 동작으로** 처리하는 경우에만 둔다. 새 RPC
@@ -247,21 +247,28 @@ Renderer를 거치지 않고 답한다(프로젝트가 열려 있지 않아도 �
 - `virtualRelations`: `erd-modify-tables`의 `foreignKeyOperations`에서 `virtual`·`identifying`·
   `conditions`·`pkSchemaName`으로 가상 관계를 더하고 지운다. 이 id가 없는 앱(4.3.0 이하)은 이 필드를
   버리고 실제 FK ADD/DROP으로 처리한다.
+- `dataStandards`: `erd-create-tables`·`erd-modify-tables`의 테이블·컬럼에서 `logicalName`과 `domain`을
+  받는다. 이 id가 없는 앱(4.6.0 이하)은 두 필드를 버리고 요청의 타입으로 컬럼을 만든 뒤 성공으로 답한다 —
+  호출자는 도메인이 지정됐다고 믿게 된다. 표준을 읽는 세 method(`get-data-standards` 등)는 새 method라
+  이 id와 무관하다.
 
 Node는 가상 관계 입력(`virtual: true`, 비어 있지 않은 `conditions`, 공백이 아닌 `pkSchemaName` 중 하나)이
 있는 `erd-modify-tables` 호출에서만, Desktop 준비 뒤·작업 전송 전에 1초 제한으로 묻는다. `identifying`은
-`virtual: true`와 함께일 때만 의미가 있어 따로 보지 않는다. 그 밖의 호출과 도구는 묻지 않고 예전과 같이
-보낸다.
+`virtual: true`와 함께일 때만 의미가 있어 따로 보지 않는다. 데이터 표준 입력(공백이 아닌 `logicalName`이나
+`domain`)이 있는 `erd-create-tables`·`erd-modify-tables` 호출도 같은 자리에서 묻는다. 공백뿐인 값은 앱이
+"주지 않음"으로 읽으므로 묻지 않는다. 한 호출이 두 기능을 모두 쓰면 한 번만 묻고, 없는 기능이 하나라도 있으면
+보내지 않는다(먼저 걸린 기능을 알린다). 그 밖의 호출과 도구는 묻지 않고 예전과 같이 보낸다.
 
 | 응답                                           | Node 결과 (`isError: true`, 작업 미전송)                     |
 | ---------------------------------------------- | ------------------------------------------------------------ |
-| `features`에 `virtualRelations`                | 작업을 한 번 보낸다                                          |
+| `features`에 필요한 id가 모두 있음             | 작업을 한 번 보낸다                                          |
 | `method-not-found`(-32601) — 4.3.0 이하 앱     | `status: app_update_required`, `requestSent: false`          |
 | `features`에 없음                              | `app_update_required` + 앱이 알린 `appVersion`               |
 | timeout·HTTP 오류·다른 RPC 오류·형식 오류      | `status: capability_check_failed`, `requestSent: false`      |
 
 거절은 요청 전체다. 한 호출에 가상 관계 작업과 일반 FK 작업이 섞여 있어도 아무것도 보내지 않는다.
-메시지는 앱 업데이트를 요청하고 일반 FK로 바꿔 보내지 말라고 적는다.
+메시지는 앱 업데이트를 요청하고 일반 FK로 바꿔 보내지 말라고 적는다(데이터 표준은 사용자가 받아들이지 않는 한
+`logicalName`·`domain`을 빼고 다시 보내지 말라고 적는다).
 
 결과를 캐시하지 않고 해당 호출마다 묻는다. Node와 앱 사이에는 지속 연결이 없어 "재연결"을 관찰할 수
 없고, 두 호출 사이에 사용자가 Desktop을 업데이트하거나 이전 버전으로 되돌릴 수 있다. 묵은 "지원" 캐시는
@@ -278,6 +285,9 @@ Node는 가상 관계 입력(`virtual: true`, 비어 있지 않은 `conditions`,
 | `list-connections`   | `list-connections`   | yes           |     30s |
 | `list-tables`        | `list-tables`        | yes           |     30s |
 | `get-table-details`  | `get-table-details`  | yes           |     30s |
+| `get-data-standards` | `get-data-standards` | yes           |     30s |
+| `standardize-names`  | `standardize-names`  | yes           |     30s |
+| `search-dictionary`  | `search-dictionary`  | yes           |     30s |
 | `erd-create-tables`  | `erd-create-tables`  | yes           |     60s |
 | `erd-modify-tables`  | `erd-modify-tables`  | yes           |     60s |
 | `execute-query`      | `execute-query`      | yes           |     60s |
@@ -293,7 +303,8 @@ Node는 가상 관계 입력(`virtual: true`, 비어 있지 않은 `conditions`,
 이 표는 upstream RPC를 호출하거나 upstream context contract와 직접 관련된 MCP tool만
 다룬다. `ping`, `get-mcp-session-id`, `get-context-help`는 Node-local tool이다.
 `generate-code`는 준비 확인 후 내부 정책 조회와 생성 RPC를 순서대로 호출한다.
-가상 관계 입력이 있는 `erd-modify-tables`는 준비 확인 후 `get-capabilities`를 먼저 호출한다.
+가상 관계 입력이 있는 `erd-modify-tables`와 데이터 표준 입력이 있는 `erd-create-tables`·`erd-modify-tables`는
+준비 확인 후 `get-capabilities`를 먼저 호출한다.
 
 ## `list-projects`
 
@@ -359,8 +370,8 @@ type CreateProjectResult = {
 
 ## Database Coordinate Contract
 
-현재 MCP tool인 `list-tables`, `get-table-details`, `erd-create-tables`,
-`erd-modify-tables`, `execute-query`는
+현재 MCP tool인 `list-tables`, `get-table-details`, `get-data-standards`, `standardize-names`,
+`search-dictionary`, `erd-create-tables`, `erd-modify-tables`, `execute-query`는
 `connectionId`, `database`, `schema`를 모두 명시하거나 모두 생략한다.
 
 - 전체 명시: Node가 세 필드의 존재 여부를 유지해 `params.input`으로 전달한다.
@@ -489,6 +500,8 @@ Result:
 ```ts
 interface TableDetail {
   tableName: string;
+  // 논리명 — NeoSQL 에만 있다. 적은 것이 있을 때만 낸다. 4.6.0 이하 앱은 내지 않는다(없음 ≠ 논리명 없음).
+  logicalName?: string;
   tableType: string;
   comment: string;
   columns: Array<{
@@ -500,6 +513,9 @@ interface TableDetail {
     defaultValue: string;
     primaryKey: boolean;
     comment: string;
+    logicalName?: string; // 테이블의 logicalName 과 같은 규칙
+    // 컬럼에 지정한 표준 도메인의 이름. 지정했고 커넥션의 도메인 팩에 그 도메인이 있을 때만 낸다.
+    domain?: string;
   }>;
   indexes: Array<{
     indexName: string;
@@ -536,6 +552,93 @@ interface TableDetail {
 interface GetTableDetailsResult {
   tables: TableDetail[];
   notFound?: string[];
+}
+```
+
+## Data standards tools
+
+`get-data-standards`, `standardize-names`, `search-dictionary` 는 커넥션에 지정한 데이터 표준(표준단어 사전 ·
+도메인 팩)을 읽는다. 셋 다 읽기 전용이고 DB 에 가지 않으므로 designOnly 커넥션에서도 된다. 앱은 **저장된 것만**
+읽는다(저장하지 않은 사전 · 도메인 편집은 넣지 않는다). NeoSQL 의 AI Chat 도구와 같은 함수가 답하므로 두 통로의
+결과가 같다.
+
+- 4.6.0 이하 앱에는 이 method 들이 없다. Electron main 이 `method-not-found`(-32601)로 거절하고, Node 는 그것을
+  `status: app_update_required`(`method`, `message`, `nextAction`)로 바꿔 돌려준다. 모르는 method 는 아무것도
+  하지 않으므로 미리 묻지 않고 한 번 보낸다.
+- 표준이 지정되지 않은 커넥션은 오류가 아니다. 요약은 `dictionary: null` · `domainPack: null`, 변환은
+  `physicalName: null`, 검색은 0건이다.
+- 세 좌표를 모두 명시하거나 모두 생략한다. 커넥션의 MCP 접근이 꺼져 있으면 다른 도구와 같이 `forbidden` 이다.
+- 사전 · 도메인 팩을 지정하거나 바꾸는 method 는 없다(사전 관리 권한을 가진 사람이 NeoSQL 에서 한다).
+- 크기 제한은 Node 와 앱이 같은 값으로 검사한다: 이름 1~100개, 검색어 1~20개, `limit` 1~20(기본 10),
+  이름 · 검색어 하나는 공백이 아니고 최대 200자(code point).
+
+```ts
+type CoordinateInput = { connectionId?: string; database?: string | null; schema?: string };
+
+type GetDataStandardsInput = CoordinateInput;
+
+interface StandardDomain {
+  name: string;
+  type: string; // 이 DBMS 에서 컬럼에 들어갈 타입 표기 — VARCHAR(100), DECIMAL(10,2)
+  nullable: boolean;
+  defaultValue?: string;
+  autoIncrement?: true;
+  enumValues?: string[];
+  category?: string;
+  description?: string;
+}
+
+interface GetDataStandardsResult {
+  dictionary: { name: string; wordCount: number; matchType: string } | null;
+  domainPack: { name: string; domainCount: number } | null;
+  domains: StandardDomain[]; // 최대 500개
+  domainsTruncated: boolean; // true 면 나머지는 search-dictionary 로 찾는다
+}
+
+interface StandardizeNamesInput extends CoordinateInput {
+  kind: 'TABLE' | 'COLUMN';
+  names: string[];
+}
+
+interface StandardizeNamesResult {
+  // 요청한 이름마다 하나씩, 같은 순서
+  results: Array<{
+    logicalName: string; // 요청한 이름 그대로
+    physicalName: string | null; // 이 DBMS 의 저장 케이스. 읽어낸 단어가 없으면 null
+    complete: boolean; // false 면 physicalName 이 논리명을 다 담지 못했다
+    standardLogicalName?: string; // 동의어 · 금칙어를 표준단어로 바꾼 논리명(바꾼 것이 있을 때만)
+    words: Array<{ text: string; word: string; abbreviation: string; via?: 'synonym' | 'forbidden' }>;
+    unmatched: string[];
+    forbidden: Array<{ text: string; use: string }>;
+    suggestedDomains: string[]; // COLUMN 에만. 앞의 것이 더 맞다
+  }>;
+}
+
+interface SearchDictionaryInput extends CoordinateInput {
+  queries: string[];
+  scope?: 'WORDS' | 'DOMAINS' | 'ALL'; // 기본 ALL
+  limit?: number; // 검색어마다 단어 · 도메인 각각의 상한
+}
+
+interface SearchDictionaryResult {
+  // 검색어마다 하나씩, 같은 순서. 일치 → 앞부분 일치 → 포함 순
+  results: Array<{
+    query: string;
+    words: Array<{
+      name: string;
+      abbreviation: string;
+      matched: 'name' | 'abbreviation' | 'synonym' | 'forbidden' | 'related' | 'description';
+      domain?: string;
+      synonyms?: string[];
+      forbiddenWords?: string[];
+      relatedWords?: string[];
+      antonyms?: string[];
+      description?: string;
+    }>;
+    wordsTruncated: boolean;
+    domains: StandardDomain[];
+    domainsTruncated: boolean;
+  }>;
 }
 ```
 
@@ -607,6 +710,7 @@ interface ErdCreateTablesInput {
 
 interface McpTableDef {
   name: string;
+  logicalName?: string; // 최대 200자. 공백뿐이면 주지 않은 것
   remarks: string;
   columns: McpColumnDef[];
   primaryKeys: string[];
@@ -624,6 +728,8 @@ interface McpColumnDef {
   autoIncrement: boolean;
   defaultValue: string;
   remarks: string;
+  logicalName?: string; // 최대 200자
+  domain?: string; // 표준 도메인 이름. 최대 200자
 }
 
 interface McpImportedKeyDef {
@@ -660,6 +766,20 @@ Rules:
 - 새 테이블은 `isAdded: true`인 가상 모델로 저장하며 실제 SQL/DDL은 생성하거나 실행하지 않는다.
 - 성공한 테이블은 `MCP: {sessionId}` ERD에 배치한다.
 
+Data standards semantics (`logicalName`, `domain` — `erd-modify-tables` 의 컬럼 ADD/MODIFY · 테이블에도 같다):
+
+- 4.6.0 이하 앱은 두 필드를 버린다. Node 는 앱이 `dataStandards` 기능을 알릴 때만 요청을 보낸다
+  ([Internal app capabilities](#internal-app-capabilities)).
+- `logicalName` 은 NeoSQL 에만 저장하는 업무 이름이다. 코멘트가 아니고 DDL 을 만들지 않는다. 물리명(`name`)은
+  여전히 필수다 — 앱이 논리명에서 물리명을 만들어 주지 않는다. 사전이 논리명을 끝까지 읽었는데 준 물리명이 그
+  변환 결과와 다르면 `warnings` 로 알린다(테이블은 만든다).
+- `domain` 은 커넥션에 지정한 도메인 팩의 도메인 이름이다. 컬럼의 타입 · 크기 · 소수 자릿수 · ENUM 값은 도메인에서
+  오고 요청의 값은 버린다(다르면 `warnings`). 컬럼은 그 도메인에 물린 채 저장된다. NOT NULL 은 요청과 도메인 중
+  하나라도 NOT NULL 이면 NOT NULL, 기본값은 요청이 준 값이 있으면 그것 · 없으면 도메인의 것, 자동증가는 요청의 값이다.
+- 모르는 도메인 이름, 도메인 팩이 없는 커넥션의 `domain`, 값 없는 ENUM 도메인은 그 테이블 전체의 실패다
+  (`failed[]`, 그 테이블에는 아무것도 적용하지 않는다).
+- `erd-modify-tables` 의 MODIFY 가 `domain` 없이 도메인에 물린 컬럼의 타입을 바꾸면 물림을 풀고 `warnings` 로 알린다.
+
 Result:
 
 ```ts
@@ -669,7 +789,8 @@ interface ErdCreateTablesResult {
     createdInErd: number;
     failed: number;
   };
-  created: Array<{ name: string }>;
+  // warnings: 도메인으로 바뀐 타입, 사전의 변환 결과와 다른 이름. 테이블은 만들어졌다.
+  created: Array<{ name: string; warnings?: string[] }>;
   failed?: Array<{ name: string; error: string }>;
   // 사용자가 DDL 승인을 거쳐야 하는 멤버면(계정 프로젝트의 DDL 제한 역할) 만든 테이블은 팀 설계가 아니라 그 사용자의
   // 승인 대기 변경으로 저장된다. 만든 테이블이 있을 때만 싣는다. message 는 AI 가 읽을 안내다.
@@ -692,6 +813,7 @@ interface ErdModifyTablesInput {
 interface McpAlterTableDef {
   tableName: string;
   newTableName: string;
+  logicalName?: string; // 생략하면 그대로 둔다
   remarksOperation?: McpRemarksOperation | null;
   primaryKeyOperations?: McpPrimaryKeyOperation[] | null;
   columnOperations: McpColumnOperation[];
@@ -722,6 +844,8 @@ interface McpColumnOperation {
   autoIncrement: boolean;
   defaultValue: string;
   remarks: string;
+  logicalName?: string; // ADD / MODIFY. 생략하면 그대로 둔다
+  domain?: string; // ADD / MODIFY. 표준 도메인 이름 (erd-create-tables 의 Data standards semantics)
 }
 
 interface McpIndexOperation {

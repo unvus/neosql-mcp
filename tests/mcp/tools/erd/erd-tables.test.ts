@@ -308,6 +308,199 @@ describe('ERD table tools', () => {
     });
   });
 
+  describe('logical names, standard domains and the app capability', () => {
+    const column = {
+      name: 'cust_no',
+      type: 'VARCHAR',
+      size: 20,
+      decimalDigits: 0,
+      nullable: false,
+      autoIncrement: false,
+      defaultValue: '',
+      remarks: '',
+    };
+    const create = (table: Record<string, unknown>, columns: Array<Record<string, unknown>>) => ({
+      name: 'erd-create-tables',
+      arguments: {
+        tableDefinitions: [
+          {
+            name: 'cust',
+            remarks: '',
+            columns,
+            primaryKeys: [],
+            importedKeys: [],
+            indexes: [],
+            constraints: [],
+            ...table,
+          },
+        ],
+      },
+    });
+    const columnOperation = {
+      action: 'MODIFY',
+      columnName: 'cust_no',
+      newColumnName: '',
+      afterColumn: '',
+      type: 'VARCHAR',
+      size: 20,
+      decimalDigits: 0,
+      nullable: false,
+      autoIncrement: false,
+      defaultValue: '',
+      remarks: '',
+    };
+    const modify = (
+      alteration: Record<string, unknown>,
+      columnOperations: Array<Record<string, unknown>>,
+      foreignKeyOperations: Array<Record<string, unknown>> = [],
+    ) => ({
+      name: 'erd-modify-tables',
+      arguments: {
+        alterations: [
+          {
+            tableName: 'cust',
+            newTableName: '',
+            columnOperations,
+            indexOperations: [],
+            foreignKeyOperations,
+            constraintOperations: [],
+            ...alteration,
+          },
+        ],
+      },
+    });
+    const payload = (result: Awaited<ReturnType<Client['callTool']>>) =>
+      JSON.parse((result.content as Array<{ text: string }>)[0]!.text) as Record<string, unknown>;
+
+    it('forwards logicalName and domain of erd-create-tables after the app reports dataStandards', async () => {
+      const { client, received } = await setupClient();
+      const columns = [{ ...column, logicalName: 'Customer number', domain: 'NO_V20' }];
+
+      const result = await client.callTool(create({ logicalName: 'Customer' }, columns));
+
+      expect(result.isError).not.toBe(true);
+      expect(received.map((request) => request.method)).toEqual([
+        'get-capabilities',
+        'erd-create-tables',
+      ]);
+      expect(received[1]?.params).toMatchObject({
+        input: { tableDefinitions: [{ name: 'cust', logicalName: 'Customer', columns }] },
+      });
+    });
+
+    it('forwards logicalName and domain of erd-modify-tables after the app reports dataStandards', async () => {
+      const { client, received } = await setupClient();
+      const operations = [{ ...columnOperation, logicalName: 'Customer number', domain: 'NO_V20' }];
+
+      const result = await client.callTool(modify({ logicalName: 'Customer' }, operations));
+
+      expect(result.isError).not.toBe(true);
+      expect(received.map((request) => request.method)).toEqual([
+        'get-capabilities',
+        'erd-modify-tables',
+      ]);
+      expect(received[1]?.params).toMatchObject({
+        input: { alterations: [{ logicalName: 'Customer', columnOperations: operations }] },
+      });
+    });
+
+    it.each([
+      ['a table logicalName', () => create({ logicalName: 'Customer' }, [column])],
+      ['a column logicalName', () => create({}, [{ ...column, logicalName: 'Customer number' }])],
+      ['a column domain', () => create({}, [{ ...column, domain: 'NO_V20' }])],
+      ['an altered table logicalName', () => modify({ logicalName: 'Customer' }, [])],
+      [
+        'a column operation logicalName',
+        () => modify({}, [{ ...columnOperation, logicalName: 'Customer number' }]),
+      ],
+      ['a column operation domain', () => modify({}, [{ ...columnOperation, domain: 'NO_V20' }])],
+    ])('refuses %s on an app without dataStandards and sends nothing', async (_, request) => {
+      // An app that knows virtual relations but would drop logicalName and domain silently.
+      const { client, received } = await setupClient({ app: 'virtual-relations-only' });
+
+      const result = await client.callTool(request());
+
+      expect(result.isError).toBe(true);
+      expect(payload(result)).toMatchObject({
+        status: 'app_update_required',
+        feature: 'dataStandards',
+        appVersion: '4.6.0',
+        requestSent: false,
+      });
+      expect(payload(result).message).toContain('newer than 4.6.0');
+      expect(received.map((entry) => entry.method)).toEqual(['get-capabilities']);
+    });
+
+    it('refuses on an app without get-capabilities', async () => {
+      const { client, received } = await setupClient({ app: 'old' });
+
+      const result = await client.callTool(create({ logicalName: 'Customer' }, [column]));
+
+      expect(result.isError).toBe(true);
+      expect(payload(result)).toMatchObject({
+        status: 'app_update_required',
+        feature: 'dataStandards',
+      });
+      expect(received.map((entry) => entry.method)).toEqual(['get-capabilities']);
+    });
+
+    it('sends requests without logicalName and domain to an old app exactly as before', async () => {
+      const { client, received } = await setupClient({ app: 'old' });
+
+      // Blank values mean "not given": NeoSQL ignores them, so no capability is needed.
+      const created = await client.callTool(
+        create({ logicalName: ' ' }, [{ ...column, logicalName: '', domain: ' ' }]),
+      );
+      const modified = await client.callTool(
+        modify({ logicalName: '' }, [{ ...columnOperation, logicalName: ' ', domain: '' }]),
+      );
+
+      expect(created.isError).not.toBe(true);
+      expect(modified.isError).not.toBe(true);
+      expect(received.map((entry) => entry.method)).toEqual([
+        'erd-create-tables',
+        'erd-modify-tables',
+      ]);
+    });
+
+    it('asks the app once when a request needs both virtual relations and data standards', async () => {
+      const virtualAdd = {
+        action: 'ADD',
+        fkName: '',
+        fkColumnName: 'cust_type',
+        pkTableName: 'code',
+        pkColumnName: 'code',
+        deferrable: false,
+        initiallyDeferred: false,
+        virtual: true,
+      };
+      const request = modify({ logicalName: 'Customer' }, [], [virtualAdd]);
+
+      const supported = await setupClient();
+      expect((await supported.client.callTool(request)).isError).not.toBe(true);
+      expect(supported.received.map((entry) => entry.method)).toEqual([
+        'get-capabilities',
+        'erd-modify-tables',
+      ]);
+
+      // The app has one of the two: nothing is sent, and the missing one is named.
+      const partial = await setupClient({ app: 'virtual-relations-only' });
+      const refused = await partial.client.callTool(request);
+      expect(refused.isError).toBe(true);
+      expect(payload(refused)).toMatchObject({ feature: 'dataStandards', requestSent: false });
+      expect(partial.received.map((entry) => entry.method)).toEqual(['get-capabilities']);
+    });
+
+    it('rejects a logicalName or domain over 200 characters before calling NeoSQL', async () => {
+      const { client, received } = await setupClient();
+
+      const result = await client.callTool(create({}, [{ ...column, domain: 'd'.repeat(201) }]));
+
+      expect(result.isError).toBe(true);
+      expect(received).toHaveLength(0);
+    });
+  });
+
   it('rejects a virtual relation condition with an unknown side before calling NeoSQL', async () => {
     const { client, received } = await setupClient();
     const result = await client.callTool({
@@ -411,13 +604,21 @@ describe('ERD table tools', () => {
   }
 });
 
-/** new: reports virtualRelations. old: before get-capabilities. Or a raw capability response. */
-type AppKind = 'new' | 'old' | 'without-feature' | MockRpcResponse;
+/**
+ * new: reports every feature. virtual-relations-only: the app before data standards.
+ * without-feature: reports none. old: before get-capabilities. Or a raw capability response.
+ */
+type AppKind = 'new' | 'virtual-relations-only' | 'old' | 'without-feature' | MockRpcResponse;
 
 const capabilitiesResponse = (app: AppKind): MockRpcResponse => {
   switch (app) {
     case 'new':
-      return { kind: 'result', result: { appVersion: '4.4.0', features: ['virtualRelations'] } };
+      return {
+        kind: 'result',
+        result: { appVersion: '4.7.0', features: ['virtualRelations', 'dataStandards'] },
+      };
+    case 'virtual-relations-only':
+      return { kind: 'result', result: { appVersion: '4.6.0', features: ['virtualRelations'] } };
     case 'without-feature':
       return { kind: 'result', result: { appVersion: '4.3.0', features: [] } };
     case 'old':

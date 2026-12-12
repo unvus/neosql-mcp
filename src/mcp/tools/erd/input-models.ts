@@ -2,6 +2,34 @@ import { z } from 'zod';
 
 const stringArraySchema = z.array(z.string());
 
+/** NeoSQL limits a logical name or domain name to 200 characters (code points). */
+const STANDARD_TEXT_MAX_CODE_POINTS = 200;
+const standardTextSchema = z
+  .string()
+  .refine(
+    (value) => [...value].length <= STANDARD_TEXT_MAX_CODE_POINTS,
+    `must be at most ${STANDARD_TEXT_MAX_CODE_POINTS} characters.`,
+  );
+
+const logicalNameSchema = (target: 'table' | 'column') =>
+  standardTextSchema
+    .optional()
+    .describe(
+      `Logical (business) name of the ${target}, e.g. the name the user said. Stored only in NeoSQL: it ` +
+        'is not the comment and never produces DDL. When the connection has a dictionary, get the ' +
+        'physical name from standardize-names and pass the original name here. Omit to leave it unset.',
+    );
+
+const domainSchema = standardTextSchema
+  .optional()
+  .describe(
+    'Standard domain name from get-data-standards (or suggestedDomains of standardize-names). The ' +
+      'column takes its type, size, decimalDigits and enum values from the domain — the values ' +
+      'passed here are ignored — and stays bound to it. nullable: NOT NULL wins if either the domain ' +
+      'or this column says so. defaultValue: the value of this column if not empty, else the default of the domain. ' +
+      'An unknown name fails the whole table. Omit to choose the type yourself.',
+  );
+
 const importedKeyDefSchema = z
   .object({
     fkName: z.string().describe('Foreign key constraint name'),
@@ -54,12 +82,15 @@ const columnDefSchema = z
     autoIncrement: z.boolean().describe('Whether the column is auto-increment'),
     defaultValue: z.string().describe('Default value expression'),
     remarks: z.string().describe('Column comment'),
+    logicalName: logicalNameSchema('column'),
+    domain: domainSchema,
   })
   .strict();
 
 export const tableDefSchema = z
   .object({
     name: z.string().describe('Table name'),
+    logicalName: logicalNameSchema('table'),
     remarks: z.string().describe('Table comment'),
     columns: z.array(columnDefSchema).describe('Column definitions'),
     primaryKeys: stringArraySchema.describe('Primary key column names'),
@@ -99,6 +130,16 @@ const columnOperationSchema = z
     autoIncrement: z.boolean().describe('Whether the column is auto-increment'),
     defaultValue: z.string().describe('Default value expression'),
     remarks: z.string().describe('Column comment'),
+    logicalName: logicalNameSchema('column').describe(
+      'ADD / MODIFY: logical (business) name of the column. Stored only in NeoSQL; never produces ' +
+        'DDL. Omit to leave it as it is.',
+    ),
+    domain: domainSchema.describe(
+      'ADD / MODIFY: standard domain name from get-data-standards. The column takes its type, size, ' +
+        'decimalDigits and enum values from the domain (the values passed here are ignored) and stays ' +
+        'bound to it. An unknown name fails the whole table. Without it, a MODIFY that changes the ' +
+        'type of a column bound to a domain removes that binding (reported in warnings).',
+    ),
   })
   .strict();
 
@@ -258,6 +299,10 @@ export const alterTableDefSchema = z
   .object({
     tableName: z.string().describe('Target table name to modify'),
     newTableName: z.string().describe('New table name (for rename). Omit if not renaming.'),
+    logicalName: logicalNameSchema('table').describe(
+      'New logical (business) name of the table. Stored only in NeoSQL; never produces DDL. ' +
+        'Omit to leave it as it is.',
+    ),
     remarksOperation: remarksOperationSchema
       .nullable()
       .optional()
@@ -289,3 +334,23 @@ export const alterTableDefSchema = z
       .describe('Table-level constraint operations (UNIQUE / CHECK / EXCLUSION). ADD, DROP.'),
   })
   .strict();
+
+type McpTableDef = z.infer<typeof tableDefSchema>;
+type McpAlterTableDef = z.infer<typeof alterTableDefSchema>;
+
+const given = (value: string | undefined): boolean => !!value?.trim();
+
+/**
+ * Input only an app with the dataStandards capability understands. An older app drops
+ * logicalName and domain and reports success, so such a request must never reach it.
+ * A blank value means "not given" (NeoSQL ignores it) and needs no capability.
+ */
+export const usesDataStandardsInCreate = (table: McpTableDef): boolean =>
+  given(table.logicalName) ||
+  table.columns.some((column) => given(column.logicalName) || given(column.domain));
+
+export const usesDataStandardsInAlteration = (alteration: McpAlterTableDef): boolean =>
+  given(alteration.logicalName) ||
+  alteration.columnOperations.some(
+    (operation) => given(operation.logicalName) || given(operation.domain),
+  );

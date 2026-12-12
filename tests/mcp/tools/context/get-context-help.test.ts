@@ -57,6 +57,11 @@ describe('get-context-help tool', () => {
         description:
           'Use list-connections when no Default is configured or when you need a different enabled coordinate.',
       },
+      dataStandards: {
+        tools: ['get-data-standards', 'standardize-names', 'search-dictionary'],
+        description:
+          'Before designing tables, call get-data-standards for the target connection. When a dictionary is assigned, convert logical (business) names with standardize-names and use the returned physicalName; look up words and domains with search-dictionary. When a domain pack is assigned, pass a domain name as domain in erd-create-tables / erd-modify-tables instead of choosing a type, and pass the business name as logicalName. Read the warnings in the result. These need NeoSQL Desktop newer than 4.6.0.',
+      },
       clientConfig: {
         example: {
           mcpServers: {

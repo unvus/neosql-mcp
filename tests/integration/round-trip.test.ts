@@ -17,6 +17,13 @@ const RPC_TOOL_CASES: ToolCase[] = [
   { name: 'list-connections', method: 'list-connections', args: {} },
   { name: 'list-tables', method: 'list-tables', args: {} },
   { name: 'get-table-details', method: 'get-table-details', args: { tableNames: ['users'] } },
+  { name: 'get-data-standards', method: 'get-data-standards', args: {} },
+  {
+    name: 'standardize-names',
+    method: 'standardize-names',
+    args: { kind: 'COLUMN', names: ['customer number'] },
+  },
+  { name: 'search-dictionary', method: 'search-dictionary', args: { queries: ['customer'] } },
   {
     name: 'erd-create-tables',
     method: 'erd-create-tables',
