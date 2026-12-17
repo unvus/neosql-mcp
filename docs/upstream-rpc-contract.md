@@ -138,12 +138,20 @@ Electron responsibility:
 | -32002 | `project-mismatch`     | expectedProjectId와 화면·활성·저장소 ID 불일치      |
 | -32002 | `project-not-selected` | Desktop 활성 프로젝트 또는 준비된 session 없음  |
 | -32002 | `unavailable`          | project session 초기화 timeout 등 일시 처리 불가 |
-| -32003 | `forbidden`            | 현재 사용자에게 project 권한 없음                |
+| -32003 | `forbidden`            | 현재 사용자에게 project 권한 없음, 또는 대상(명시 좌표 · 기본 커넥션)의 MCP 사용이 꺼짐 · 커넥션 비활성 |
+| -32004 | `not-confirmed`        | NeoSQL 확인 창에서 승인을 받지 못함(만료 · 다른 확인 대기 · 확인 중 프로젝트 변경). 실행 안 됨 |
 
 현재 Electron dispatcher는 `connection-not-found`, `schema-not-found`, `execution-failed`
 같은 domain-specific kind를 별도 code로 세분화하지 않는다. handler가 `errorKind` 없이
 `success: false`를 반환하면 `handler-error` / `-32000`으로 감싼다. Node는 code보다
 `error.data.kind`를 기준으로 lifecycle/access error를 분기한다.
+
+`callUpstreamTool`의 오류 변환 순서는 `mapOperationErrorResult` → lifecycle 분기 → `mapErrorResult`다.
+`mapOperationErrorResult`를 쓰지 않는 도구(DB 도구 전부, `execute-query` 포함)에서는 `unavailable`·`app-not-ready`
+등 lifecycle kind 의 `message`가 클라이언트에 닿지 않고 "앱이 아직 준비되지 않았다"는 공통 응답이 된다.
+그래서 앱은 문구로 사용자에게 할 일을 알려야 하는 거절에 lifecycle kind 를 쓰지 않는다 — `execute-query`의 확인 창
+거절은 `not-confirmed`, 기본 커넥션이 꺼져 있거나 MCP 사용이 꺼진 좌표 생략 요청은 `forbidden`이다. `create-project`는
+`mapOperationErrorResult`로 `unavailable`을 먼저 받아 `not_created`로 돌려주므로 이 문제가 없다.
 
 ## Internal runtime status and preparation
 
@@ -382,7 +390,9 @@ type CreateProjectResult = {
 
 - 전체 명시: Node가 세 필드의 존재 여부를 유지해 `params.input`으로 전달한다.
 - 전체 생략: Node는 좌표 필드를 만들지 않는다. Renderer가 활성 프로젝트의 enabled
-  Default를 해석한다.
+  Default를 해석한다. Default 커넥션이 비활성이거나 MCP 사용이 꺼져 있으면 다른 커넥션으로 넘어가지 않고
+  `forbidden`으로 거절한다. message는 둘 중 어느 쪽인지와, 다른 커넥션으로 스스로 바꾸지 말고 사용자에게 물으라는
+  지시를 담는다.
 - 일부 명시: Node에서 MCP `invalid-params`로 거부하고 upstream을 호출하지 않는다.
 - `database: null`: database 계층이 없는 DBMS의 유효한 명시 값이다.
 - 명시 좌표가 무효여도 프로젝트 Default로 fallback하지 않는다.
@@ -667,8 +677,17 @@ Rules:
   거친다. 정책에 따라 즉시 실행 / 사용자 확인 다이얼로그 / 즉시 거절 중 하나이며, 거절
   사유는 **에러 메시지 문자열로만** 전달된다 — Node가 RPC 에러를 `{success:false, message}`로
   변환하면서 error code와 `data.kind`를 버리기 때문이다. 문구가 재시도 가능 여부를 명시한다.
+  게이트의 거절 kind 는 `forbidden`(설정 차단 · 사용자 취소)과 `not-confirmed`(만료 · 다른 확인 대기 ·
+  확인 중 프로젝트 변경) 둘뿐이다. lifecycle kind 로 거절하면 위 변환 전에 `app_not_ready`로 바뀌어 문구가
+  사라진다.
 - 확인 다이얼로그는 동시에 하나만 뜬다. 대기 중인 확인이 있으면 다음 DDL 요청은 모달 없이
   즉시 거절된다.
+- 확인 다이얼로그는 NeoSQL 에 뜨고 사용자는 AI 클라이언트를 보고 있다. 도구 설명이 모델에게 "DDL 과
+  WHERE 없는 UPDATE/DELETE 를 보내기 전에 확인 창이 뜰 수 있다고 말하라"고 지시한다. 모델은 정책을 모르므로
+  "뜰 수 있다"로만 말한다. 앱은 다이얼로그가 떠 있는 동안 창이 뒤에 있으면 작업 표시줄 아이콘을 깜빡이고,
+  만료 문구에 창이 뜬 이유(커넥션 보호 모드 / 스키마 변경 항목 꺼짐)와 누를 버튼 이름을 화면 언어로 담는다.
+  진행 알림(`waitingMessage`)은 쓰지 않는다 — Node 는 다이얼로그가 실제로 떴는지 모르고, 호스트가 진행 알림을
+  보여 주는지도 확인되지 않았다.
 - SELECT/EXPLAIN returns up to 200 rows.
 - 세 좌표를 모두 명시하거나 모두 생략하며 Node는 이를 `params.input`에 유지한다.
 - Electron main이 좌표를 renderer request field로 추출하고 SQL payload에서는 제거한다.

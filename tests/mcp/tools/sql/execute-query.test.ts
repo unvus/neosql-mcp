@@ -263,6 +263,52 @@ describe('execute-query tool', () => {
 }`);
   });
 
+  // NeoSQL 이 확인 창의 답을 받지 못한 거절(not-confirmed)은 앱 상태 오류가 아니다. 문구가 사용자에게
+  // 무엇을 해야 하는지 알리는 유일한 신호라, app_not_ready 로 바꾸면 안 된다.
+  it('passes a not-confirmed rejection message through instead of reporting app_not_ready', async () => {
+    const socketPath = makeTestSocketPath();
+    const upstreamMessage =
+      'SQL confirmation timed out: NeoSQL showed a confirmation dialog for this SQL, nobody answered it within 45 seconds, and the dialog was closed. Nothing was executed.';
+    const mock = await startMockRpcServer({
+      socketPath,
+      runtimeStatus: {
+        app: 'neosql',
+        profile: 'prod',
+        renderer: 'responsive',
+        project: { state: 'ready', projectId: 'A' },
+      },
+      handler: () => ({
+        kind: 'rpc-error',
+        code: -32004,
+        message: upstreamMessage,
+        rpcKind: 'not-confirmed',
+      }),
+    });
+    cleanups.push(async () => {
+      await mock.close();
+      removeSocketFile(socketPath);
+    });
+
+    const server = createServer({ socketPath });
+    const [st, ct] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    await client.connect(ct);
+    cleanups.push(() => client.close());
+
+    const result = await client.callTool({
+      name: 'execute-query',
+      arguments: { sql: 'CREATE TABLE users (id int)' },
+    });
+
+    expect(result.isError).not.toBe(true);
+    const content = result.content as Array<{ type: string; text: string }>;
+    expect(JSON.parse(content[0]?.text ?? '{}')).toEqual({
+      success: false,
+      message: `Failed to execute query: ${upstreamMessage}`,
+    });
+  });
+
   it('DDL 문도 차단 없이 upstream 으로 그대로 전달한다', async () => {
     const socketPath = makeTestSocketPath();
     const received: MockRpcRequest[] = [];

@@ -291,6 +291,9 @@ describe('createServer', () => {
         'DDL (CREATE, ALTER, DROP, TRUNCATE, ...) is subject to a NeoSQL-side approval gate: ' +
         'depending on the user policy it may run immediately, require the user to confirm a dialog in NeoSQL, ' +
         'or be rejected outright — the error message states which. ' +
+        'Before sending DDL, or an UPDATE or DELETE without a WHERE clause, tell the user that a confirmation dialog may open ' +
+        'in the NeoSQL Desktop app and that they need to approve it there within 45 seconds: ' +
+        'this call waits for that answer, and nothing runs without it. ' +
         'Do not try to determine in advance whether DDL is permitted — no tool reports that. ' +
         'Issue the statement and read the outcome. ' +
         'If a DDL attempt is rejected, the message states whether it is a policy block (never retry), ' +
